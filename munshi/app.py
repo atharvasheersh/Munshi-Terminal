@@ -25,6 +25,24 @@ class Prompt(Input):
             self.app.recall(-1 if event.key == "up" else 1)
 
 
+class Panel(VerticalScroll):
+    """Reflow once Textual has assigned the new panel dimensions."""
+
+    _drawn_size = None
+
+    def on_resize(self, event: events.Resize):
+        # The app's resize event arrives before the layout pass. A panel's
+        # virtual content can also trigger a resize without changing its box.
+        if self.content_size != self._drawn_size and hasattr(self.app, "prompt"):
+            self._drawn_size = self.content_size
+            if self.id == "world":
+                self.app.draw_world()
+            elif self.id == "news":
+                self.app.draw_news()
+            else:
+                self.app.draw_main()
+
+
 class Terminal(App):
     TITLE = "Munshi Terminal"
     CSS_PATH = "terminal.tcss"
@@ -72,11 +90,11 @@ class Terminal(App):
         with Horizontal(id="body"):
             with Vertical(id="left"):
                 for name in ("world", "returns"):
-                    with VerticalScroll(id=name, classes="panel"):
+                    with Panel(id=name, classes="panel"):
                         yield Static(id=name + "-data")
             with Vertical(id="right"):
                 for name in ("main", "news"):
-                    with VerticalScroll(id=name, classes="panel"):
+                    with Panel(id=name, classes="panel"):
                         yield Static(id=name + "-data")
         with Horizontal(id="footer"):
             yield Static(id="status")
@@ -108,8 +126,6 @@ class Terminal(App):
             ("tiny", height < 22),
         ):
             self.screen.set_class(condition, name)
-        if hasattr(self, "prompt"):
-            self.call_after_refresh(self.redraw)
 
     def tick(self):
         now = datetime.now(ET)

@@ -112,3 +112,19 @@ def test_chart_dimensions_and_full_history_averages(samples):
     for days in (50, 200):
         assert f"{samples.close.tail(days).mean():.2f}" in text.plain
     assert "SMA 200  —" in plots.chart(samples.tail(100), 100, 23).plain
+
+
+@pytest.mark.asyncio
+async def test_resize_loaded_chart_without_reissuing_gp(offline):
+    terminal = Terminal()
+    async with terminal.run_test(size=(92, 36)) as pilot:
+        await settle(terminal, pilot)
+        for width, height in [(84, 35), (155, 43), (118, 31), (80, 24)]:
+            await pilot.resize_terminal(width, height)
+            await settle(terminal, pilot)
+            box = terminal.panel("main")
+            text = terminal.query_one("#main-data").content
+            assert len(text.plain.splitlines()) == box.content_size.height
+            assert max(map(len, text.plain.splitlines())) <= box.content_size.width
+            assert box.max_scroll_y == 0
+            assert "NVDA headline" in terminal.query_one("#news-data").content.plain

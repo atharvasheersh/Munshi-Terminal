@@ -55,7 +55,8 @@ Screen {
 .panel:focus-within { border: solid #FFB000; }
 #world { height: 27; }
 #returns { height: 1fr; }
-#main { height: 1fr; border: solid #FFB000; }
+#main { height: 1fr; border: solid #FFB000; overflow-y: hidden; }
+Screen.research #main { overflow-y: auto; }
 #news { height: 30%; min-height: 7; max-height: 12; }
 #footer { height: 1; dock: bottom; background: #FFB000; color: black; }
 #status { width: 1fr; height: 1; }
