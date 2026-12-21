@@ -1,0 +1,1 @@
+"""Munshi market research terminal."""
