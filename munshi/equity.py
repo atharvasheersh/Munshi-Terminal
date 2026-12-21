@@ -35,7 +35,7 @@ def _fetch(kind, symbol, **params) -> list[dict]:
         fetcher = _fetchers()[kind]
         rows = asyncio.run(fetcher.fetch_data({"symbol": symbol, **params}))
         return [row.model_dump() for row in rows]
-    except Exception:
+    except Exception:  # noqa: BLE001 - keep provider errors out of the UI
         raise ValueError(
             f"No {kind} data from OpenBB / Yahoo for {symbol}. Check ticker or retry."
         ) from None

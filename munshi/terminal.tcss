@@ -1,0 +1,65 @@
+Screen {
+    background: #000000;
+    color: #FFB000;
+    layout: vertical;
+    scrollbar-color: #925e0b;
+    scrollbar-color-hover: #FFB000;
+    scrollbar-background: #120d04;
+    scrollbar-size-vertical: 1;
+}
+#prompt {
+    height: 3;
+    dock: top;
+    border: solid #FFB000;
+    background: black;
+}
+#brand {
+    background: #FFB000;
+    color: black;
+    text-style: bold;
+    width: auto;
+    height: 1;
+}
+#command, #command:focus, #command:hover {
+    border: none;
+    background: black;
+    color: #FFB000;
+    padding: 0 1;
+    height: 1;
+    width: 1fr;
+}
+#command > .input--cursor { background: #FFB000; color: black; }
+#command > .input--placeholder { color: #bc873b; }
+#command > .input--selection { background: #724a00; }
+.nav { width: auto; padding: 0 1; color: #FFB000; }
+.nav:hover { color: black; background: #ffe2a3; }
+.nav.active { color: black; background: #FFB000; text-style: bold; }
+#body, #right { height: 1fr; }
+#left { width: 35; }
+.panel {
+    border: solid #b87a11;
+    scrollbar-size-vertical: 1;
+    border-title-color: #FFB000;
+    border-title-style: bold;
+    border-subtitle-color: #c18738;
+    padding: 0 1;
+    overflow-x: hidden;
+}
+#main-data, #news-data {
+    link-style: none;
+    link-color: #ffe2a3;
+    link-style-hover: underline;
+    link-color-hover: #FFB000;
+    link-background-hover: #241805;
+}
+.panel:focus-within { border: solid #FFB000; }
+#world { height: 27; }
+#returns { height: 1fr; }
+#main { height: 1fr; border: solid #FFB000; }
+#news { height: 30%; min-height: 7; max-height: 12; }
+#footer { height: 1; dock: bottom; background: #FFB000; color: black; }
+#status { width: 1fr; height: 1; }
+#time { width: auto; height: 1; text-style: bold; }
+Screen.short #world { height: 1fr; }
+Screen.short #returns, Screen.narrow #left, Screen.wide-view #left,
+Screen.small .nav, Screen.research #news, Screen.tiny #news { display: none; }
