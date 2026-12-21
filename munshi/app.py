@@ -1,7 +1,9 @@
 """The command line remains responsive while each feed runs independently."""
 
 import asyncio
+import sys
 from datetime import datetime
+from importlib import import_module
 from urllib.parse import urlsplit
 
 from rich.text import Text
@@ -9,12 +11,21 @@ from textual import events, on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.drivers.web_driver import WebDriver
 from textual.widgets import Input, Static
 
 from . import equity, macro, plots, views, world
 from .backtest import run_backtest
 from .clock import ET, is_open
 from .commands import FUNCTIONS, Command, parse
+
+
+class WindowsWebDriver(WebDriver):
+    def start_application_mode(self):
+        # The server holds stdin open until its child exits. Textual 8.2's
+        # Windows reader may still be blocked in os.read after a tab closes.
+        self._key_thread.daemon = True
+        super().start_application_mode()
 
 
 class Prompt(Input):
@@ -47,6 +58,17 @@ class Terminal(App):
     TITLE = "Munshi Terminal"
     CSS_PATH = "terminal.tcss"
     ENABLE_COMMAND_PALETTE = False
+
+    def get_driver_class(self):
+        driver = super().get_driver_class()
+        if sys.platform == "win32":
+            # OpenBB checks its version via a git subprocess. On Windows that
+            # subprocess can block inheriting stdin during Textual's pipe read.
+            import_module("openbb_core.app.version")
+            if driver is WebDriver:
+                return WindowsWebDriver
+        return driver
+
     BINDINGS = [
         Binding(key, f"execute('{code}')", priority=True)
         for key, code in {
