@@ -1,0 +1,67 @@
+"""Command grammar shared by the prompt, shortcuts and launch arguments."""
+
+import re
+from dataclasses import dataclass
+
+FUNCTIONS = {
+    "GP": "Daily candles, volume and 50 / 200 day averages",
+    "DES": "Company profile and business description",
+    "FA": "Annual financial statements",
+    "CN": "Company headlines",
+    "FIL": "Recent SEC EDGAR filings",
+}
+
+HELP = {
+    **{f"NVDA {key}": value for key, value in FUNCTIONS.items()},
+    "WEI": "World indices, futures, FX, Treasury and crypto",
+    "ECO": "FRED release calendar for the next 14 days",
+    "BT NVDA SMA 50 200": "Ten-year moving average backtest",
+    "REFRESH": "Reload active view, news and world quotes",
+    "HELP": "Command directory",
+    "QUIT": "Close this session",
+}
+
+
+@dataclass(frozen=True)
+class Command:
+    code: str
+    symbol: str
+    fast: int = 50
+    slow: int = 200
+
+    def __str__(self) -> str:
+        if self.code == "BT":
+            return f"BT {self.symbol} SMA {self.fast} {self.slow}"
+        if self.code in FUNCTIONS:
+            return f"{self.symbol} {self.code}"
+        return self.code
+
+
+def ticker(value: str) -> str:
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9.\-]{0,14}", value):
+        raise ValueError("Enter a ticker such as NVDA, BRK-B or RELIANCE.NS.")
+    return value
+
+
+def parse(line: str, active: str = "NVDA") -> Command:
+    parts = line.upper().split()
+    match parts:
+        case [code] if code in FUNCTIONS or code in (
+            "WEI",
+            "ECO",
+            "HELP",
+            "REFRESH",
+            "QUIT",
+            "BT",
+        ):
+            return Command(code, active)
+        case [symbol, code] if code in FUNCTIONS:
+            return Command(code, ticker(symbol))
+        case ["BT", symbol, "SMA", fast, slow] if fast.isdecimal() and slow.isdecimal():
+            if max(len(fast), len(slow)) <= 4 and 0 < int(fast) < int(slow) <= 1000:
+                return Command("BT", ticker(symbol), int(fast), int(slow))
+            raise ValueError("SMA periods must satisfy 0 < fast < slow ≤ 1000.")
+        case ["BT", *_]:
+            raise ValueError("Usage  BT NVDA SMA 50 200")
+        case _:
+            raise ValueError("Unknown command. Try NVDA GP or HELP.")
