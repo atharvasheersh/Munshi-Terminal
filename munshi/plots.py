@@ -124,7 +124,7 @@ def dates(index, width):
     return text
 
 
-def chart(bars, width, height):
+def chart(bars, width, height, *, adjusted=True):
     """Render one daily observation per column with full-history indicators."""
     if width < 30 or height < 8:
         return Text("Enlarge chart to see prices.")
@@ -150,7 +150,9 @@ def chart(bars, width, height):
     header.truncate(width)
     legend = Text(f"━ SMA 50  {price(fast[-1])}   ", AMBER)
     legend.append(f"━ SMA 200  {price(slow[-1])}", SLOW)
-    legend.append(f"    {n} SESSIONS    ADJ OHLC", DIM)
+    legend.append(
+        f"    {n} SESSIONS    " + ("ADJ OHLC" if adjusted else "FYERS OHLC"), DIM
+    )
     legend.truncate(width)
     lines = [header, legend, *plot.rows(last.close)]
     volume = visible.volume.fillna(0).to_numpy()

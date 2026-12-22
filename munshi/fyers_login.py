@@ -19,7 +19,7 @@ def settings():
     local = dotenv_values(ENV, interpolate=False)
 
     def read(key):
-        return (local.get(key) or os.getenv(key, "")).strip()
+        return (local.get(key, os.getenv(key, "")) or "").strip()
 
     return read("FYERS_APP_ID"), read("FYERS_ACCESS_TOKEN")
 
@@ -73,7 +73,12 @@ def main():
     secret = os.getenv("FYERS_SECRET_KEY") or getpass("FYERS app secret (hidden) > ")
     state = secrets.token_urlsafe(24)
     params = urlencode(
-        {"client_id": app, "redirect_uri": redirect, "response_type": "code", "state": state}
+        {
+            "client_id": app,
+            "redirect_uri": redirect,
+            "response_type": "code",
+            "state": state,
+        }
     )
     if not webbrowser.open(API + "/generate-authcode?" + params):
         raise SystemExit("Could not open your default browser.")

@@ -14,10 +14,12 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.drivers.web_driver import WebDriver
 from textual.widgets import Input, Static
 
-from . import equity, macro, plots, views, world
+from . import equity, fyers, india, macro, plots, stream, views, world
 from .backtest import run_backtest
-from .clock import ET, is_open
+from .clock import ET, IST, is_open
 from .commands import FUNCTIONS, Command, parse
+from .fyers_login import settings
+from .instruments import WATCH, broker, exchange
 
 
 class WindowsWebDriver(WebDriver):
@@ -77,6 +79,7 @@ class Terminal(App):
             "f3": "ECO",
             "f4": "BT",
             "f5": "REFRESH",
+            "f6": "INDIA",
         }.items()
     ] + [
         Binding("escape", "focus_prompt", priority=True),
@@ -102,12 +105,18 @@ class Terminal(App):
         self.error = ""
         self.bars = None
         self.bar_key = None
+        self.feed = ""
+        self.live_bars = None
+        self.streaming = None
+        self.ticks = {}
+        self.refreshing = False
+        self.venue = "NYSE"
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="prompt"):
             yield Static("  MUNSHI  ", id="brand")
             yield Prompt(id="command", max_length=72, select_on_focus=False)
-            for code in (*FUNCTIONS, "WEI", "ECO", "BT", "HELP"):
+            for code in (*FUNCTIONS, "INDIA", "WEI", "ECO", "BT", "HELP"):
                 yield Static(code, id="nav-" + code, classes="nav")
         with Horizontal(id="body"):
             with Vertical(id="left"):
@@ -131,6 +140,7 @@ class Terminal(App):
         self.set_interval(1, self.tick)
         self.refresh_world()
         self.set_interval(60, self.refresh_world)
+        self.set_interval(30, self.refresh_india)
         self.display_command(self.current)
 
     def panel(self, name):
@@ -143,27 +153,37 @@ class Terminal(App):
         width, height = event.size
         for name, condition in (
             ("narrow", width < 95),
-            ("small", width < 75),
+            ("small", width < 80),
             ("short", height < 37),
             ("tiny", height < 22),
         ):
             self.screen.set_class(condition, name)
 
     def tick(self):
-        now = datetime.now(ET)
+        domestic = self.venue != "NYSE"
+        now = datetime.now(IST if domestic else ET)
         if self.market_date != now.date():
+            self.market = "…"
             self.market_date = now.date()
             self.update_session()
         elif self.market != "…":
-            self.market = "OPEN" if is_open(now) else "CLOSED"
+            opened = is_open(now, self.venue) if domestic else is_open(now)
+            self.market = "OPEN" if opened else "CLOSED"
+        label = self.venue if domestic else "US MARKET"
         self.query_one("#time", Static).update(
-            f" US MARKET {self.market}  |  {now:%d %b %Y  %H:%M:%S} ET "
+            f" {label} {self.market}  |  {now:%d %b %Y  %H:%M:%S} {'IST' if domestic else 'ET'} "
         )
+        if self.ticks:
+            self.flush_ticks()
 
     @work(exclusive=True, group="session")
     async def update_session(self):
         try:
-            opened = await asyncio.to_thread(is_open, datetime.now(ET))
+            opened = (
+                await asyncio.to_thread(is_open, datetime.now(ET), self.venue)
+                if self.venue != "NYSE"
+                else await asyncio.to_thread(is_open, datetime.now(ET))
+            )
         except (RuntimeError, ValueError, OSError):
             self.market_date = None
             return
@@ -248,19 +268,44 @@ class Terminal(App):
             force = True
             self.refresh_world()
         self.current = cmd
+        if self.streaming is not None:
+            self.streaming.cancel()
+            self.streaming = None
+        self.ticks.clear()
+        self.refreshing = False
+        self.live_bars = None
+        self.feed = ""
+        self.venue = (
+            "NSE"
+            if cmd.code in ("INDIA", "POS", "PORT")
+            else "NYSE"
+            if cmd.code in ("WEI", "ECO", "HELP")
+            else exchange(cmd.symbol)
+        )
+        self.market_date = None
+        self.tick()
         self.result = None
         self.error = ""
         symbol = cmd.symbol
-        if force or (self.bar_key and self.bar_key[0] != symbol):
+        if (
+            force
+            or (self.bar_key and self.bar_key[0] != symbol)
+            or (cmd.code in ("GP", "VIX") and self.venue != "NYSE" and all(settings()))
+        ):
             self.bars = self.bar_key = None
-        if symbol != self.news_symbol or force or cmd.code == "CN":
+        if cmd.code in ("GP", "CN", "VIX") and (
+            symbol != self.news_symbol or force or cmd.code == "CN"
+        ):
             self.news_symbol = symbol
             self.articles = []
             self.news_error = ""
             self.fetch_news(symbol)
-        self.screen.set_class(cmd.code != "GP", "research")
+        self.screen.set_class(cmd.code not in ("GP", "VIX"), "research")
         self.screen.set_class(
-            cmd.code in ("WEI", "ECO", "HELP", "BT", "FA"), "wide-view"
+            cmd.code in ("WEI", "ECO", "HELP", "BT", "FA")
+            or cmd.code in india.TITLES
+            and cmd.code != "VIX",
+            "wide-view",
         )
         for item in self.query(".nav"):
             item.set_class(item.id == "nav-" + cmd.code, "active")
@@ -274,8 +319,14 @@ class Terminal(App):
     @work(group="research", exclusive=True)
     async def load_view(self, cmd):
         try:
-            if cmd.code in ("GP", "BT"):
-                today = datetime.now(ET).date()
+            if cmd.code in ("GP", "VIX") and self.venue != "NYSE" and all(settings()):
+                self.live_bars = await asyncio.to_thread(fyers.daily, cmd.symbol)
+                self.feed = "FYERS DAILY"
+                self.streaming = self.listen((cmd.symbol,))
+            elif cmd.code in ("GP", "BT", "VIX"):
+                today = datetime.now(ET if self.venue == "NYSE" else IST).date()
+                if self.venue != "NYSE" and cmd.code != "BT":
+                    self.feed = "YAHOO / FYERS SIGN-IN REQUIRED"
                 if (
                     self.bar_key is None
                     or self.bar_key[1] != today
@@ -288,6 +339,17 @@ class Terminal(App):
                     self.result = await asyncio.to_thread(
                         run_backtest, self.bars, cmd.fast, cmd.slow
                     )
+            elif cmd.code == "INDIA":
+                if all(settings()):
+                    self.result = await asyncio.to_thread(fyers.quotes, WATCH)
+                    self.feed = f"FYERS SNAPSHOT  {datetime.now(IST):%H:%M:%S} IST"
+                    self.streaming = self.listen(WATCH)
+                else:
+                    self.feed = "YAHOO DAILY  /  FYERS SIGN-IN REQUIRED"
+                    self.result = await asyncio.to_thread(equity.delayed_quotes, WATCH)
+            elif cmd.code in india.TITLES:
+                self.result = await asyncio.to_thread(fyers.snapshot, cmd)
+                self.feed = f"FYERS  {datetime.now(IST):%H:%M:%S} IST"
             elif cmd.code == "ECO":
                 self.result = await asyncio.to_thread(macro.economic_calendar)
             elif cmd.code in ("FA", "FIL", "DES"):
@@ -305,6 +367,81 @@ class Terminal(App):
             )
         self.draw_main()
 
+    @work(group="stream", exclusive=True)
+    async def listen(self, symbols):
+        try:
+            async for tick in stream.ticks(symbols):
+                self.ticks.setdefault(tick["symbol"], {}).update(tick)
+        except (OSError, ValueError, RuntimeError):
+            # Keep the snapshot available. A timer also refreshes via REST.
+            return
+
+    def flush_ticks(self):
+        updates, self.ticks = self.ticks, {}
+        if self.current.code == "INDIA" and self.result is not None:
+            for symbol, tick in updates.items():
+                self.result.setdefault(symbol, {}).update(tick)
+        elif self.live_bars is not None:
+            tick = updates.get(broker(self.current.symbol))
+            if not tick:
+                return
+            try:
+                self.live_bars = fyers.update_bar(self.live_bars, tick)
+            except (ValueError, TypeError, OverflowError):
+                return
+            self.result = tick
+        else:
+            return
+        self.feed = f"FYERS TICK  {datetime.now(IST):%H:%M:%S} IST"
+        self.draw_main()
+
+    def refresh_india(self):
+        if self.feed.startswith("YAHOO"):
+            return
+        if (
+            self.market == "OPEN"
+            and not self.refreshing
+            and not self.error
+            and (
+                self.live_bars is not None
+                or self.current.code in ("INDIA", "OMON", "OI", "PCR", "DEPTH")
+                and self.result is not None
+            )
+        ):
+            self.refreshing = True
+            self.poll_india(self.current)
+
+    @work(group="poll", exclusive=True)
+    async def poll_india(self, cmd):
+        try:
+            if cmd.code == "INDIA" or self.live_bars is not None:
+                quotes = await asyncio.to_thread(
+                    fyers.quotes, WATCH if cmd.code == "INDIA" else [cmd.symbol]
+                )
+                if cmd is not self.current:
+                    return
+                if cmd.code == "INDIA":
+                    self.result = quotes
+                else:
+                    self.result = quotes[broker(cmd.symbol)]
+                    self.live_bars = fyers.update_bar(self.live_bars, self.result)
+            else:
+                value = await asyncio.to_thread(fyers.snapshot, cmd)
+                if cmd is not self.current:
+                    return
+                self.result = value
+            self.feed = f"FYERS SNAPSHOT  {datetime.now(IST):%H:%M:%S} IST"
+        except (ValueError, TypeError, KeyError, IndexError, OverflowError):
+            if cmd is self.current:
+                self.feed = "STALE  /  FYERS REFRESH FAILED"
+        finally:
+            if cmd is self.current:
+                self.refreshing = False
+                self.draw_main()
+
+    def action_watch(self, index):
+        self.action_execute(WATCH[index] + " GP")
+
     def redraw(self):
         self.draw_world()
         self.draw_news()
@@ -318,6 +455,15 @@ class Terminal(App):
         cmd = self.current
         name = cmd.symbol
         title, subtitle = {
+            **{
+                key: (
+                    label
+                    if key in ("INDIA", "POS", "PORT", "VIX")
+                    else f"{label}  /  {name}",
+                    self.feed,
+                )
+                for key, label in india.TITLES.items()
+            },
             "GP": (f"CHART  /  {name}", "DAILY"),
             "BT": (
                 f"BACKTEST  /  {name}  /  SMA {cmd.fast} × {cmd.slow}",
@@ -333,18 +479,21 @@ class Terminal(App):
         }[cmd.code]
         box.border_title = title
         box.border_subtitle = subtitle
-        if cmd.code == "GP":
+        bars = self.live_bars if self.live_bars is not None else self.bars
+        if cmd.code in ("GP", "VIX"):
             returns = self.panel("returns")
             returns.border_title = f"RETURNS  /  {name}"
-            self.write_panel(
-                "returns", views.performance(self.bars, *returns.content_size)
-            )
+            self.write_panel("returns", views.performance(bars, *returns.content_size))
         content = Text("Loading " + str(cmd) + "…", plots.DIM)
         if self.error:
             content = Text(self.error, plots.DOWN)
-        elif cmd.code == "GP" and self.bars is not None:
-            box.border_subtitle = f"DAILY  /  {self.bars.index[-1]:%d %b %Y}"
-            content = plots.chart(self.bars, width, height)
+        elif cmd.code in ("GP", "VIX") and bars is not None:
+            box.border_subtitle = (
+                f"{self.feed or 'DAILY'}  /  {bars.index[-1]:%d %b %Y}"
+            )
+            if self.live_bars is not None and self.result is not None:
+                box.border_title = title + f"   LTP {india.num(self.result.get('ltp'))}"
+            content = plots.chart(bars, width, height, adjusted=self.live_bars is None)
         elif cmd.code == "HELP":
             content = views.directory()
         elif cmd.code == "CN":
@@ -357,7 +506,11 @@ class Terminal(App):
                 plots.DIM,
             )
         elif self.result is not None:
-            if cmd.code == "BT":
+            if cmd.code == "INDIA":
+                content = india.dashboard(self.result, width - 1)
+            elif cmd.code in india.TITLES:
+                content = india.snapshot(self.result, cmd.code)
+            elif cmd.code == "BT":
                 content = views.backtest(self.result, width - 1, height)
             elif cmd.code == "DES":
                 content = views.description(self.result)

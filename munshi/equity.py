@@ -8,7 +8,48 @@ from functools import lru_cache
 import pandas as pd
 
 from .clock import ET, IST, session
-from .instruments import exchange, yahoo
+from .instruments import broker, exchange, yahoo
+
+
+def delayed_quotes(symbols):
+    """Unauthenticated, explicitly labelled daily snapshot for the India screen."""
+    import yfinance as yf
+
+    prices = yf.download(
+        [yahoo(name) for name in symbols],
+        period="5d",
+        interval="1d",
+        group_by="ticker",
+        auto_adjust=False,
+        ignore_tz=True,
+        progress=False,
+        threads=4,
+        timeout=8,
+    )
+    result = {}
+    for symbol in symbols:
+        if yahoo(symbol) not in prices:
+            continue
+        rows = prices[yahoo(symbol)].dropna(subset=["Close"])
+        if rows.empty:
+            continue
+        latest = rows.iloc[-1]
+        move = None
+        if len(rows) > 1 and rows.Close.iloc[-2]:
+            move = 100 * (latest.Close / rows.Close.iloc[-2] - 1)
+        result[broker(symbol)] = {
+            "ltp": latest.Close,
+            "chp": move,
+            "open_price": latest.Open,
+            "high_price": latest.High,
+            "low_price": latest.Low,
+            "vol_traded_today": latest.Volume,
+        }
+    if not result:
+        raise ValueError(
+            "Yahoo unavailable. Sign into FYERS to enable Indian market data."
+        )
+    return result
 
 
 @lru_cache(maxsize=1)

@@ -142,7 +142,7 @@ def directory():
     rows.append(Text("\nBT alone runs 50 / 200 on the active ticker.\n", DIM))
     rows.append(
         Text(
-            "F1 Help    F2 World    F3 Calendar    F4 Backtest    F5 Refresh\n"
+            "F1 Help    F2 World    F3 Calendar    F4 Backtest    F5 Refresh    F6 India\n"
             "Esc Command line    ↑ ↓ History    PgUp PgDn Scroll    Ctrl+Q Quit",
             AMBER,
         )

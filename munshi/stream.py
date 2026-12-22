@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 import os
 import subprocess
 from pathlib import Path
@@ -18,7 +19,7 @@ async def ticks(symbols):
         return
     payload = {"auth": credentials(), "symbols": [broker(symbol) for symbol in symbols]}
     child = await asyncio.create_subprocess_exec(
-        str(interpreter.resolve()),
+        str(interpreter.absolute()),
         "-I",
         "-u",
         str(Path(__file__).with_name("socket_worker.py")),
@@ -45,7 +46,13 @@ async def ticks(symbols):
                 and tick.get("symbol") in payload["symbols"]
                 and isinstance(tick.get("ltp"), (float, int))
             ):
-                yield tick
+                values = {
+                    key: value
+                    for key, value in tick.items()
+                    if isinstance(value, (int, float)) and math.isfinite(value)
+                }
+                if "ltp" in values:
+                    yield {"symbol": tick["symbol"], **values}
     finally:
         child.stdin.close()
         try:
