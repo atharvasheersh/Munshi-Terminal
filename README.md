@@ -21,8 +21,10 @@ The last command copies the [template](.env.example) only when `.env` is missing
 | --- | --- |
 | `FRED_API_KEY` | [Free FRED API key](https://fred.stlouisfed.org/docs/api/api_key.html) for the economic calendar and 10-year yield |
 | `SEC_USER_AGENT` | Application name and contact email for [EDGAR](https://www.sec.gov/search-filings/edgar-application-programming-interfaces), e.g. `"Munshi Terminal you@example.com"` |
+| `FYERS_APP_ID` | Local application ID for Indian market data |
+| `FYERS_ACCESS_TOKEN` | Current session token from FYERS |
 
-Start the app in the same directory so it finds `.env`. Other feeds work independently if either setting is absent.
+Start the app in the same directory so it finds `.env`. Each provider can be configured independently.
 
 ```powershell
 python -m munshi NVDA GP
@@ -59,9 +61,43 @@ Click a function in the command bar or a news, filing or release title to follow
 
 ## Data and timing
 
-- Equity prices, financial statements, profiles and news use the [OpenBB Yahoo Finance provider](https://pypi.org/project/openbb-yfinance/) directly. GP and BT share adjusted daily history for the active symbol. The app excludes the current US session until the regular close. Use `REFRESH` after the close for the newest completed bar. Session filtering and the market clock use the NYSE calendar, including holidays and early closes.
+- US equity prices, financial statements, profiles and news use the [OpenBB Yahoo Finance provider](https://pypi.org/project/openbb-yfinance/). Yahoo chart and backtest history excludes the current session until the regular close. Use `REFRESH` after the close for the newest completed bar. Session filtering uses the NYSE, NSE or BSE calendar for the active instrument.
 - WORLD requests fresh data every 60 seconds. Yahoo Finance supplies indices, futures and FX. Their changes compare the latest available daily bar to the prior session. The 10-year Treasury row shows [DGS10](https://fred.stlouisfed.org/series/DGS10) in percent with its change in basis points. Binance spot BTC/USDT and ETH/USDT use rolling 24-hour changes through ccxt.
 - The refresh interval describes how often Munshi checks the feeds. Quotes can be delayed, missing or rate-limited. Check `WEI` for the underlying dates. [FRED release dates](https://fred.stlouisfed.org/docs/api/fred/releases_dates.html) are scheduled dates and can change. The clock shows scheduled regular trading hours and does not detect exceptional halts.
+
+## Indian markets
+
+Enter **INDIA** or press **F6**. Select an index or stock to open its daily chart. With no FYERS session, the dashboard and charts show labelled Yahoo daily data. An expired or rejected token raises a sign-in error. Options, depth and private account views require an authorized FYERS session.
+
+| Command | View |
+| --- | --- |
+| `INDIA` | Nifty 50, Nifty Bank, Sensex, India VIX and ten NSE stocks |
+| `RELIANCE IN GP` or `RELIANCE.NS GP` | NSE stock chart |
+| `RELIANCE.BO GP` | BSE stock chart |
+| `NIFTY GP`, `BANKNIFTY GP`, `SENSEX GP`, `VIX` | Index charts |
+| `NIFTY OMON` | Nearest-expiry calls and puts by strike |
+| `NIFTY OI` | Open interest and its change by strike |
+| `NIFTY PCR` | Put OI divided by call OI, by strike and across the returned strikes only |
+| `RELIANCE DEPTH` | Bid and ask prices and quantities |
+| `PORT`, `POS` | Private holdings and open positions, refreshed on request |
+| `BT RELIANCE.NS SMA 50 200` | Ten-year Yahoo Finance backtest with a 30% holdout |
+
+### Connect FYERS Standard
+
+1. Enter the app ID and current access token in the local `.env`. For [daily sign-in](https://support.fyers.in/portal/en/kb/articles/how-does-the-authentication-and-login-flow-work-for-user-apps-on-fyers), you can also run `python -m munshi.fyers_login` in the activated main environment. It asks for the registered redirect URI and app secret, opens FYERS in your browser and prompts for the entire redirected URL. It checks the callback and saves the token locally. Optional settings `FYERS_REDIRECT_URI` and `FYERS_SECRET_KEY` skip the corresponding prompts.
+2. Install the [data WebSocket](https://support.fyers.in/portal/en/kb/articles/how-can-i-use-the-data-websocket-in-api-v3-to-access-real-time-data) SDK once in its own environment. This keeps its pinned dependencies separate from OpenBB.
+
+   ```powershell
+   py -3.11 -m venv .local/fyers
+   .\.local\fyers\Scripts\python.exe -m pip install -r requirements-stream.txt
+   ```
+
+   On macOS and Linux use `python3.11 -m venv .local/fyers` and `.local/fyers/bin/python -m pip install -r requirements-stream.txt`.
+3. Open `INDIA` or press **F5** after renewing a token. Keep browser access on loopback. Anyone with access to the terminal can view the connected account. Never share the callback URL, tokens or private account screenshots.
+
+**FYERS TICK** indicates a received stream update. Munshi batches display updates once per second. **FYERS SNAPSHOT** identifies a REST quote. During scheduled sessions the app requests snapshots every 30 seconds for the active dashboard, Indian chart, option chain or depth view, including when streaming is unavailable. Display times indicate receipt in IST. Each terminal or browser session uses its own connections and counts toward the same [FYERS limits](https://support.fyers.in/portal/en/kb/articles/what-are-the-fyers-api-rate-limits-for-standard-and-prime-plans).
+
+Indian charts use up to 365 calendar days of FYERS candles and may include the current session. Backtests always load separate adjusted Yahoo history. The clock follows the active exchange in IST for NSE and BSE, and ET for US views. FRED continues to supply the economic calendar and US Treasury yield.
 
 ## Backtest method
 
