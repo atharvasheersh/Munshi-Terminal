@@ -13,6 +13,18 @@ FUNCTIONS = {
 
 HELP = {
     **{f"NVDA {key}": value for key, value in FUNCTIONS.items()},
+    "INDIA": "Indian indices and stocks • F6",
+    "RELIANCE IN GP": "NSE daily chart • use RELIANCE.BO for BSE",
+    "NIFTY GP": "Nifty 50 daily chart",
+    "BANKNIFTY GP": "Nifty Bank daily chart",
+    "SENSEX GP": "S&P BSE Sensex daily chart",
+    "VIX": "India VIX",
+    "NIFTY OMON": "Options chain • nearest expiry",
+    "NIFTY PCR": "Put / call ratio by open interest",
+    "NIFTY OI": "Call and put open interest by strike",
+    "RELIANCE DEPTH": "Bid and ask ladder",
+    "PORT": "FYERS holdings • read only",
+    "POS": "FYERS open positions • read only",
     "WEI": "World indices, futures, FX, Treasury and crypto",
     "ECO": "FRED release calendar for the next 14 days",
     "BT NVDA SMA 50 200": "Ten-year moving average backtest",
@@ -32,13 +44,16 @@ class Command:
     def __str__(self) -> str:
         if self.code == "BT":
             return f"BT {self.symbol} SMA {self.fast} {self.slow}"
-        if self.code in FUNCTIONS:
+        if self.code in FUNCTIONS or self.code in ("OMON", "OI", "PCR", "DEPTH"):
+            if self.symbol.endswith(".NS"):
+                suffix = " IN" if self.code in FUNCTIONS else ""
+                return f"{self.symbol[:-3]}{suffix} {self.code}"
             return f"{self.symbol} {self.code}"
         return self.code
 
 
 def ticker(value: str) -> str:
-    if not re.fullmatch(r"[A-Z0-9][A-Z0-9.\-]{0,14}", value):
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9.&\-]{0,19}", value):
         raise ValueError("Enter a ticker such as NVDA, BRK-B or RELIANCE.NS.")
     return value
 
@@ -46,6 +61,30 @@ def ticker(value: str) -> str:
 def parse(line: str, active: str = "NVDA") -> Command:
     parts = line.upper().split()
     match parts:
+        case ["INDIA" | "PORT" | "POS" as code]:
+            return Command(code, active)
+        case ["VIX"]:
+            return Command("VIX", "INDIAVIX")
+        case [symbol, "IN", code] if code in FUNCTIONS or code in (
+            "OMON",
+            "PCR",
+            "OI",
+            "DEPTH",
+        ):
+            return parse(
+                f"{symbol} {code}"
+                if symbol in ("NIFTY", "BANKNIFTY", "SENSEX", "INDIAVIX")
+                else f"{symbol}.NS {code}"
+            )
+        case [symbol, "OMON" | "PCR" | "OI" | "DEPTH" as code]:
+            if symbol not in (
+                "NIFTY",
+                "BANKNIFTY",
+                "SENSEX",
+                "INDIAVIX",
+            ) and not symbol.endswith((".NS", ".BO")):
+                symbol += ".NS"
+            return Command(code, ticker(symbol))
         case [code] if code in FUNCTIONS or code in (
             "WEI",
             "ECO",

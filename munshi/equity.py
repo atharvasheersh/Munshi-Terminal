@@ -7,7 +7,8 @@ from functools import lru_cache
 
 import pandas as pd
 
-from .clock import ET, session
+from .clock import ET, IST, session
+from .instruments import exchange, yahoo
 
 
 @lru_cache(maxsize=1)
@@ -43,11 +44,12 @@ def _fetch(kind, symbol, **params) -> list[dict]:
 
 def history(symbol: str, slow: int = 200) -> pd.DataFrame:
     """Consistently adjusted daily OHLC, with extra sessions for SMA warm-up."""
-    now = datetime.now(ET)
+    venue = exchange(symbol)
+    now = datetime.now(ET if venue == "NYSE" else IST)
     start = (pd.Timestamp(now.date()) - pd.DateOffset(years=10)).date()
     rows = _fetch(
         "history",
-        symbol,
+        yahoo(symbol),
         start_date=start - timedelta(days=slow * 2 + 90),
         interval="1d",
         adjustment="splits_and_dividends",
@@ -59,7 +61,7 @@ def history(symbol: str, slow: int = 200) -> pd.DataFrame:
     bars = bars[["open", "high", "low", "close", "volume"]].astype(float)
     bars = bars.dropna(subset=["open", "high", "low", "close"])
     # An unfinished daily candle must never enter a backtest.
-    today = session(now.date())
+    today = session(now.date(), venue)
     if today and now < today[1]:
         bars = bars[bars.index.date < now.date()]
     if len(bars) < 2:
@@ -68,7 +70,7 @@ def history(symbol: str, slow: int = 200) -> pd.DataFrame:
 
 
 def headlines(symbol: str) -> list[dict]:
-    rows = _fetch("news", symbol)
+    rows = _fetch("news", yahoo(symbol))
     return sorted(rows, key=lambda row: row["date"], reverse=True)
 
 
