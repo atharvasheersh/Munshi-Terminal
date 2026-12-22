@@ -5,6 +5,8 @@
 .upstream/
 .cache/
 .local/
+fyers*.log*
+*.token
 *.log
 __pycache__/
 *.py[cod]
