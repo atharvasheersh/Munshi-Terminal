@@ -143,7 +143,7 @@ def directory():
     rows.append(
         Text(
             "F1 Help    F2 World    F3 Calendar    F4 Backtest    F5 Refresh    F6 India\n"
-            "Esc Command line    ↑ ↓ History    PgUp PgDn Scroll    Ctrl+Q Quit",
+            "F7 Latency    F8 Paper    Esc Prompt    ↑ ↓ History    PgUp PgDn Scroll    Ctrl+Q Quit",
             AMBER,
         )
     )

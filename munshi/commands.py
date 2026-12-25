@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from .paper import ACTIONS, VIEWS, instruction
+
 FUNCTIONS = {
     "GP": "Daily candles, volume and 50 / 200 day averages",
     "DES": "Company profile and business description",
@@ -14,6 +16,17 @@ FUNCTIONS = {
 HELP = {
     **{f"NVDA {key}": value for key, value in FUNCTIONS.items()},
     "INDIA": "Indian indices and stocks • F6",
+    "LATENCY": "Feed and display timing percentiles • F7",
+    "PAPER": "Virtual INR account • F8",
+    "BUY RELIANCE 10 MKT": "Simulate a market purchase",
+    "SELL TCS 5 LMT 3500": "Simulate a limit sale",
+    "SL RELIANCE 1150": "Stop on all unreserved simulated units",
+    "CANCEL 1": "Cancel simulated order by ID",
+    "ORDERS": "Simulated order history",
+    "TRADES": "Simulated fills",
+    "PNL": "Virtual profit and loss",
+    "RISK": "Virtual drawdown, win rate and Sharpe",
+    "RESET PAPER": "Show reset confirmation instructions",
     "RELIANCE IN GP": "NSE daily chart • use RELIANCE.BO for BSE",
     "NIFTY GP": "Nifty 50 daily chart",
     "BANKNIFTY GP": "Nifty Bank daily chart",
@@ -40,8 +53,12 @@ class Command:
     symbol: str
     fast: int = 50
     slow: int = 200
+    action: tuple = ()
+    line: str = ""
 
     def __str__(self) -> str:
+        if self.line:
+            return self.line
         if self.code == "BT":
             return f"BT {self.symbol} SMA {self.fast} {self.slow}"
         if self.code in FUNCTIONS or self.code in ("OMON", "OI", "PCR", "DEPTH"):
@@ -60,6 +77,12 @@ def ticker(value: str) -> str:
 
 def parse(line: str, active: str = "NVDA") -> Command:
     parts = line.upper().split()
+    if parts and parts[0] in ACTIONS:
+        if parts == ["RESET", "PAPER"]:
+            return Command("PAPER", active, line="RESET PAPER")
+        return Command("ORDERS", active, action=instruction(line), line=" ".join(parts))
+    if len(parts) == 1 and (parts[0] in VIEWS or parts[0] == "LATENCY"):
+        return Command(parts[0], active)
     match parts:
         case ["INDIA" | "PORT" | "POS" as code]:
             return Command(code, active)

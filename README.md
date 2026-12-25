@@ -1,6 +1,6 @@
 # Munshi Terminal
 
-Type `NVDA GP` to see NVIDIA's daily candles, 50- and 200-session moving averages, volume, returns and company news. Run `BT NVDA SMA 50 200` to compare the moving-average rule with buying and holding the same stock. Munshi runs in a terminal or a local browser tab and has no order-entry functionality.
+Type `NVDA GP` to see NVIDIA's daily candles, 50- and 200-session moving averages, volume, returns and company news. Run `BT NVDA SMA 50 200` to compare the moving-average rule with buying and holding the same stock. Open `INDIA` for FYERS prices, `PAPER` for simulated trading or `LATENCY` for local measurements. Munshi runs in a terminal or a local browser tab. It cannot place real orders.
 
 ![Munshi showing NVDA GP with the world monitor and recent headlines](docs/nvda-gp.png)
 
@@ -95,7 +95,34 @@ Enter **INDIA** or press **F6**. Select an index or stock to open its daily char
    On macOS and Linux use `python3.11 -m venv .local/fyers` and `.local/fyers/bin/python -m pip install -r requirements-stream.txt`.
 3. Open `INDIA` or press **F5** after renewing a token. Keep browser access on loopback. Anyone with access to the terminal can view the connected account. Never share the callback URL, tokens or private account screenshots.
 
-**FYERS TICK** indicates a received stream update. Munshi batches display updates once per second. **FYERS SNAPSHOT** identifies a REST quote. During scheduled sessions the app requests snapshots every 30 seconds for the active dashboard, Indian chart, option chain or depth view, including when streaming is unavailable. Display times indicate receipt in IST. Each terminal or browser session uses its own connections and counts toward the same [FYERS limits](https://support.fyers.in/portal/en/kb/articles/what-are-the-fyers-api-rate-limits-for-standard-and-prime-plans).
+**FYERS TICK** indicates a received stream update. Munshi batches dashboard and chart changes every 100 ms. The clock updates every second. **FYERS SNAPSHOT** identifies a REST quote. During scheduled sessions the app requests snapshots every 30 seconds for the active dashboard, Indian chart, option chain or depth view. Display times indicate receipt in IST. Each terminal or browser session uses its own connection and counts toward the same [FYERS limits](https://support.fyers.in/portal/en/kb/articles/what-are-the-fyers-api-rate-limits-for-standard-and-prime-plans).
+
+The FYERS Standard stream stays open as you navigate. The terminal requests the 14 dashboard symbols, the current Indian chart and up to 80 distinct paper instruments. Subscription changes reuse the socket. Renew the token locally and press F5 to reconnect after expiry.
+
+## Paper trading
+
+Press **F8** or type `PAPER` to start or resume a local ₹10,00,000 account. Use a current FYERS token and the streaming SDK above. Orders entered outside market hours wait for an eligible quote. Only one session can own the SQLite account in `.local/paper.sqlite3`. Close that session before using it in another tab. Keep browser access local. `PORT` and `POS` remain separate read-only broker views.
+
+| Command | Simulated action |
+| --- | --- |
+| `BUY RELIANCE 10 MKT` | Buy ten units at the next eligible ask plus slippage |
+| `SELL RELIANCE 5 LMT 1500` | Sell five units when the bid after slippage reaches ₹1,500 |
+| `SL RELIANCE 1150` | Trigger a market exit for all unreserved units when the last price falls to or below ₹1,150 |
+| `ORDERS`, `CANCEL 1` | Inspect orders or cancel pending order 1 |
+| `TRADES` | Inspect simulated fills, fees and realized results |
+| `PAPER`, `PNL` | See cash, equity, position marks and P&L |
+| `RISK` | Review winning exits, drawdown and annualized Sharpe from observed daily equity marks |
+| `RESET PAPER` | Show instructions. `RESET PAPER CONFIRM` clears simulated history. `RESET PAPER 500000 CONFIRM` resets to ₹5,00,000. |
+
+Both sides accept MKT or LMT. Enter NSE equities by ticker or with a .NS suffix. For futures and options use the exact current FYERS NSE: contract symbol and quantity in units. These are fully funded, long-only price simulations. They omit leverage, expiry settlement, exercise, lot validation and margin. Invalid or expired symbols may remain pending. Cancel those orders manually.
+
+Every streamed tick goes to the active simulator before display batching. A single background worker serializes orders, quote matching and SQLite writes. Only fresh, in-session NSE feed timestamps within three seconds of the local clock qualify. Orders use the next received quote with a valid spread and sufficient displayed size for a full fill. A triggered stop stays triggered even if the price recovers before a fill. Orders persist until filled, rejected, cancelled or reset. Matching pauses when Munshi is closed and resumes when you open a paper view. Missed prices are never replayed. Yahoo and REST snapshots cannot trigger fills.
+
+The model uses one basis point of adverse slippage rounded up to a paise. Illustrative costs are 0.03% brokerage capped at ₹20, 18% of brokerage for GST and 0.1% of sell value for STT across all instruments. These assumptions simplify actual costs. Buys must pass the cash check at fill time. Pending sells reserve units. Average cost includes entry fees. Queue priority at the exchange, partial fills and market impact are omitted. Risk uses the last observed mark per active day, including today, and skips missing days.
+
+## Latency
+
+Press **F7** or enter `LATENCY` for rolling p50, p95 and p99 timings, tick count, stream status and time since the last tick. Visit `INDIA` first to collect display samples. [Benchmark results and reproduction steps](benchmarks/README.md) explain the local measurements.
 
 Indian charts use up to 365 calendar days of FYERS candles and may include the current session. Backtests always load separate adjusted Yahoo history. The clock follows the active exchange in IST for NSE and BSE, and ET for US views. FRED continues to supply the economic calendar and US Treasury yield.
 

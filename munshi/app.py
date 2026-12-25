@@ -4,6 +4,7 @@ import asyncio
 import sys
 from datetime import datetime
 from importlib import import_module
+from time import perf_counter_ns
 from urllib.parse import urlsplit
 
 from rich.text import Text
@@ -14,12 +15,15 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.drivers.web_driver import WebDriver
 from textual.widgets import Input, Static
 
-from . import equity, fyers, india, macro, plots, stream, views, world
+from . import equity, fyers, india, macro, paper_view, plots, stream, views, world
 from .backtest import run_backtest
 from .clock import ET, IST, is_open
 from .commands import FUNCTIONS, Command, parse
 from .fyers_login import settings
 from .instruments import WATCH, broker, exchange
+from .latency import Latency
+from .paper import VIEWS
+from .simulator import Simulator
 
 
 class WindowsWebDriver(WebDriver):
@@ -80,6 +84,8 @@ class Terminal(App):
             "f4": "BT",
             "f5": "REFRESH",
             "f6": "INDIA",
+            "f7": "LATENCY",
+            "f8": "PAPER",
         }.items()
     ] + [
         Binding("escape", "focus_prompt", priority=True),
@@ -108,6 +114,13 @@ class Terminal(App):
         self.feed = ""
         self.live_bars = None
         self.streaming = None
+        self.sim = None
+        self.paper_state = None
+        self.metrics = Latency()
+        self.subscriptions = stream.Subscriptions(WATCH)
+        self.watch_keys = {broker(name) for name in WATCH}
+        self.connected = False
+        self.session_key = None
         self.ticks = {}
         self.refreshing = False
         self.venue = "NYSE"
@@ -138,6 +151,7 @@ class Terminal(App):
         self.panel("world").border_subtitle = "60s"
         self.tick()
         self.set_interval(1, self.tick)
+        self.set_interval(0.1, self.paint_ticks)
         self.refresh_world()
         self.set_interval(60, self.refresh_world)
         self.set_interval(30, self.refresh_india)
@@ -173,8 +187,50 @@ class Terminal(App):
         self.query_one("#time", Static).update(
             f" {label} {self.market}  |  {now:%d %b %Y  %H:%M:%S} {'IST' if domestic else 'ET'} "
         )
+        if self.current.code == "LATENCY" or (self.current.code in VIEWS and self.sim):
+            self.draw_main()
+
+    def on_unmount(self):
+        if self.sim:
+            self.sim.close()
+
+    def sync_symbols(self):
+        symbols = {broker(name): name for name in WATCH}
+        if self.live_bars is not None:
+            symbols[broker(self.current.symbol)] = self.current.symbol
+        if self.sim and self.sim.state:
+            for key in sorted(self.sim.state["symbols"]):
+                symbols.setdefault(key, key)
+        self.subscriptions.replace(list(symbols.values()))
+
+    def connect_feed(self):
+        self.sync_symbols()
+        app_id, token = settings()
+        session_key = hash((app_id, token)) if app_id and token else None
+        if self.session_key != session_key:
+            if self.streaming:
+                self.streaming.cancel()
+            self.streaming = None
+            self.connected = False
+            self.session_key = session_key
+        if session_key is not None and (
+            self.streaming is None or self.streaming.is_finished
+        ):
+            self.streaming = self.listen(self.subscriptions)
+
+    def paint_ticks(self):
         if self.ticks:
             self.flush_ticks()
+        if self.sim:
+            while not self.sim.samples.empty():
+                label, ms = self.sim.samples.get()
+                self.metrics.samples[label].append(ms)
+            state = self.sim.state
+            if self.paper_state is not state:
+                self.paper_state = state
+                self.sync_symbols()
+                if self.current.code in VIEWS:
+                    self.draw_main()
 
     @work(exclusive=True, group="session")
     async def update_session(self):
@@ -267,17 +323,21 @@ class Terminal(App):
             )
             force = True
             self.refresh_world()
+        if cmd.code in VIEWS:
+            if self.sim is None:
+                self.sim = Simulator()
+            if cmd.action:
+                self.sim.submit(cmd.action)
+                cmd = Command("ORDERS", cmd.symbol)
         self.current = cmd
-        if self.streaming is not None:
-            self.streaming.cancel()
-            self.streaming = None
+        self.metrics.pending.clear()
         self.ticks.clear()
         self.refreshing = False
         self.live_bars = None
         self.feed = ""
         self.venue = (
             "NSE"
-            if cmd.code in ("INDIA", "POS", "PORT")
+            if cmd.code in VIEWS | {"INDIA", "POS", "PORT", "LATENCY"}
             else "NYSE"
             if cmd.code in ("WEI", "ECO", "HELP")
             else exchange(cmd.symbol)
@@ -302,7 +362,7 @@ class Terminal(App):
             self.fetch_news(symbol)
         self.screen.set_class(cmd.code not in ("GP", "VIX"), "research")
         self.screen.set_class(
-            cmd.code in ("WEI", "ECO", "HELP", "BT", "FA")
+            cmd.code in VIEWS | {"WEI", "ECO", "HELP", "BT", "FA", "LATENCY"}
             or cmd.code in india.TITLES
             and cmd.code != "VIX",
             "wide-view",
@@ -313,6 +373,8 @@ class Terminal(App):
         self.panel("news").scroll_home(animate=False)
         self.prompt.placeholder = f"{cmd}    Enter command…"
         self.status()
+        if self.streaming or cmd.code in VIEWS | {"LATENCY"}:
+            self.connect_feed()
         self.load_view(cmd)
         self.call_after_refresh(self.redraw)
 
@@ -322,7 +384,7 @@ class Terminal(App):
             if cmd.code in ("GP", "VIX") and self.venue != "NYSE" and all(settings()):
                 self.live_bars = await asyncio.to_thread(fyers.daily, cmd.symbol)
                 self.feed = "FYERS DAILY"
-                self.streaming = self.listen((cmd.symbol,))
+                self.connect_feed()
             elif cmd.code in ("GP", "BT", "VIX"):
                 today = datetime.now(ET if self.venue == "NYSE" else IST).date()
                 if self.venue != "NYSE" and cmd.code != "BT":
@@ -343,7 +405,7 @@ class Terminal(App):
                 if all(settings()):
                     self.result = await asyncio.to_thread(fyers.quotes, WATCH)
                     self.feed = f"FYERS SNAPSHOT  {datetime.now(IST):%H:%M:%S} IST"
-                    self.streaming = self.listen(WATCH)
+                    self.connect_feed()
                 else:
                     self.feed = "YAHOO DAILY  /  FYERS SIGN-IN REQUIRED"
                     self.result = await asyncio.to_thread(equity.delayed_quotes, WATCH)
@@ -371,13 +433,33 @@ class Terminal(App):
     async def listen(self, symbols):
         try:
             async for tick in stream.ticks(symbols):
-                self.ticks.setdefault(tick["symbol"], {}).update(tick)
+                self.connected = True
+                start = self.metrics.ingest(tick)
+                key = tick["symbol"]
+                if self.sim and self.sim.thread.is_alive():
+                    self.sim.submit(tick)
+                if (
+                    self.current.code == "INDIA"
+                    and self.result is not None
+                    and key in self.watch_keys
+                ) or (
+                    self.live_bars is not None and key == broker(self.current.symbol)
+                ):
+                    self.metrics.pending.setdefault(key, start)
+                    self.ticks.setdefault(key, {}).update(tick)
+                self.metrics.samples["Tick handling"].append(
+                    (perf_counter_ns() - start) / 1e6
+                )
         except (OSError, ValueError, RuntimeError):
             # Keep the snapshot available. A timer also refreshes via REST.
             return
+        finally:
+            self.connected = False
 
     def flush_ticks(self):
         updates, self.ticks = self.ticks, {}
+        stamps = list(self.metrics.pending.values())
+        self.metrics.pending.clear()
         if self.current.code == "INDIA" and self.result is not None:
             for symbol, tick in updates.items():
                 self.result.setdefault(symbol, {}).update(tick)
@@ -394,6 +476,7 @@ class Terminal(App):
             return
         self.feed = f"FYERS TICK  {datetime.now(IST):%H:%M:%S} IST"
         self.draw_main()
+        self.call_after_refresh(self.metrics.rendered, stamps)
 
     def refresh_india(self):
         if self.feed.startswith("YAHOO"):
@@ -454,6 +537,40 @@ class Terminal(App):
             return
         cmd = self.current
         name = cmd.symbol
+        if cmd.code in VIEWS | {"LATENCY"}:
+            status = (
+                "SIGN IN"
+                if self.session_key is None
+                else "STREAM OFF / F5"
+                if not self.streaming or self.streaming.is_finished
+                else "WAITING / CHECK TOKEN"
+                if not self.connected
+                else "STALE"
+                if self.metrics.last and perf_counter_ns() - self.metrics.last > 5e9
+                else "STREAMING"
+            )
+            box.border_title = (
+                "LATENCY" if cmd.code == "LATENCY" else "PAPER  /  " + cmd.code
+            )
+            box.border_subtitle = "F7 LATENCY    F8 PAPER"
+            if cmd.code == "LATENCY":
+                content = self.metrics.view(
+                    len(self.subscriptions)
+                    if self.streaming and not self.streaming.is_finished
+                    else 0,
+                    status,
+                )
+            else:
+                if self.sim is None:
+                    return
+                content = paper_view.view(cmd.code, self.sim, status)
+                if cmd.line == "RESET PAPER":
+                    content.append(
+                        "\nErase simulation? Type RESET PAPER CONFIRM or RESET PAPER 500000 CONFIRM.",
+                        plots.DOWN,
+                    )
+            self.write_panel("main", content)
+            return
         title, subtitle = {
             **{
                 key: (
