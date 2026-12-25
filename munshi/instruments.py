@@ -32,6 +32,8 @@ def yahoo(symbol):
 
 
 def broker(symbol):
+    if symbol.startswith("NSE:"):
+        return symbol
     if symbol in INDICES:
         return INDICES[symbol][0]
     venue = exchange(symbol)

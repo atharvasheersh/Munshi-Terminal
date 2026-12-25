@@ -5,9 +5,15 @@ import logging
 import os
 import sys
 import tempfile
+import threading
+import time
 
 FIELDS = (
     "symbol",
+    "ask_price",
+    "bid_price",
+    "ask_size",
+    "bid_size",
     "ltp",
     "chp",
     "prev_close_price",
@@ -29,19 +35,33 @@ def main():
     if not 1 <= len(symbols) <= 100:
         return
 
+    lock = threading.Lock()
+    connected = False
+
     def on_message(message):
+        received = time.perf_counter_ns()
+        arrival = time.time()
         if (
             isinstance(message, dict)
             and message.get("symbol") in symbols
             and "ltp" in message
         ):
             print(
-                json.dumps({key: message[key] for key in FIELDS if key in message}),
+                json.dumps(
+                    {
+                        "received_ns": received,
+                        "arrival": arrival,
+                        **{key: message[key] for key in FIELDS if key in message},
+                    }
+                ),
                 flush=True,
             )
 
     def on_connect():
-        socket.subscribe(symbols=symbols, data_type="SymbolUpdate")
+        nonlocal connected
+        with lock:
+            socket.subscribe(symbols=symbols, data_type="SymbolUpdate")
+            connected = True
 
     # The SDK creates file handlers even with write_to_file disabled.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
@@ -57,7 +77,18 @@ def main():
             on_close=lambda _: None,
         )
         socket.connect()
-        sys.stdin.read()
+        for line in sys.stdin:
+            requested = json.loads(line)
+            if not 1 <= len(requested) <= 100:
+                continue
+            with lock:
+                remove = sorted(set(symbols) - set(requested))
+                add = sorted(set(requested) - set(symbols))
+                symbols = requested
+                if connected and remove:
+                    socket.unsubscribe(symbols=remove, data_type="SymbolUpdate")
+                if connected and add:
+                    socket.subscribe(symbols=add, data_type="SymbolUpdate")
         socket.close_connection()
 
 

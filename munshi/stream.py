@@ -11,6 +11,30 @@ from .fyers_login import credentials
 from .instruments import broker
 
 
+class Subscriptions(list):
+    """One mutable set of symbols per terminal, bounded by FYERS Standard."""
+
+    def __init__(self, symbols):
+        super().__init__(symbols)
+        self.changed = asyncio.Event()
+
+    def replace(self, symbols):
+        if not 1 <= len(symbols) <= 100:
+            raise ValueError("FYERS Standard supports up to 100 symbols.")
+        if self != list(symbols):
+            self[:] = symbols
+            self.changed.set()
+
+
+async def send_changes(symbols, stdin, payload):
+    while True:
+        await symbols.changed.wait()
+        symbols.changed.clear()
+        payload["symbols"] = [broker(s) for s in symbols]
+        stdin.write(json.dumps(payload["symbols"]).encode() + b"\n")
+        await stdin.drain()
+
+
 async def ticks(symbols):
     interpreter = Path(".local/fyers") / (
         "Scripts/python.exe" if os.name == "nt" else "bin/python"
@@ -33,9 +57,12 @@ async def ticks(symbols):
         },
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
+    sender = None
     try:
         child.stdin.write(json.dumps(payload).encode() + b"\n")
         await child.stdin.drain()
+        if isinstance(symbols, Subscriptions):
+            sender = asyncio.create_task(send_changes(symbols, child.stdin, payload))
         async for line in child.stdout:
             try:
                 tick = json.loads(line)
@@ -54,6 +81,9 @@ async def ticks(symbols):
                 if "ltp" in values:
                     yield {"symbol": tick["symbol"], **values}
     finally:
+        if sender:
+            sender.cancel()
+            await asyncio.gather(sender, return_exceptions=True)
         child.stdin.close()
         try:
             await asyncio.wait_for(child.wait(), timeout=2)
