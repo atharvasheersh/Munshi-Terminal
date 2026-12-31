@@ -22,7 +22,9 @@ The last command copies the [template](.env.example) only when `.env` is missing
 | `FRED_API_KEY` | [Free FRED API key](https://fred.stlouisfed.org/docs/api/api_key.html) for the economic calendar and 10-year yield |
 | `SEC_USER_AGENT` | Application name and contact email for [EDGAR](https://www.sec.gov/search-filings/edgar-application-programming-interfaces), e.g. `"Munshi Terminal you@example.com"` |
 | `FYERS_APP_ID` | Local application ID for Indian market data |
-| `FYERS_ACCESS_TOKEN` | Current session token from FYERS |
+| `FYERS_SECRET_KEY` | App secret for the local FYERS login flow |
+| `FYERS_REDIRECT_URI` | Registered callback, default `http://127.0.0.1:8765/callback` |
+| `FYERS_ACCESS_TOKEN` | Leave blank for initial login. Munshi writes the session token here. |
 
 Start the app in the same directory so it finds `.env`. Each provider can be configured independently.
 
@@ -72,6 +74,7 @@ Enter **INDIA** or press **F6**. Select an index or stock to open its daily char
 | Command | View |
 | --- | --- |
 | `INDIA` | Nifty 50, Nifty Bank, Sensex, India VIX and ten NSE stocks |
+| `LOGIN` or **F9** | Start or retry FYERS login without leaving the current view |
 | `RELIANCE IN GP` or `RELIANCE.NS GP` | NSE stock chart |
 | `RELIANCE.BO GP` | BSE stock chart |
 | `NIFTY GP`, `BANKNIFTY GP`, `SENSEX GP`, `VIX` | Index charts |
@@ -84,7 +87,7 @@ Enter **INDIA** or press **F6**. Select an index or stock to open its daily char
 
 ### Connect FYERS Standard
 
-1. Enter the app ID and current access token in the local `.env`. For [daily sign-in](https://support.fyers.in/portal/en/kb/articles/how-does-the-authentication-and-login-flow-work-for-user-apps-on-fyers), you can also run `python -m munshi.fyers_login` in the activated main environment. It asks for the registered redirect URI and app secret, opens FYERS in your browser and prompts for the entire redirected URL. It checks the callback and saves the token locally. Optional settings `FYERS_REDIRECT_URI` and `FYERS_SECRET_KEY` skip the corresponding prompts.
+1. Register `http://127.0.0.1:8765/callback` in your FYERS API Dashboard. Save `FYERS_APP_ID` and `FYERS_SECRET_KEY` in your ignored local `.env`. If using another loopback port or path, set `FYERS_REDIRECT_URI` to the exact registered address. The integrated listener accepts only HTTP on 127.0.0.1 with an explicit port and path. Keep the file private. Its values are stored as plain text.
 2. Install the [data WebSocket](https://support.fyers.in/portal/en/kb/articles/how-can-i-use-the-data-websocket-in-api-v3-to-access-real-time-data) SDK once in its own environment. This keeps its pinned dependencies separate from OpenBB.
 
    ```powershell
@@ -93,11 +96,13 @@ Enter **INDIA** or press **F6**. Select an index or stock to open its daily char
    ```
 
    On macOS and Linux use `python3.11 -m venv .local/fyers` and `.local/fyers/bin/python -m pip install -r requirements-stream.txt`.
-3. Open `INDIA` or press **F5** after renewing a token. Keep browser access on loopback. Anyone with access to the terminal can view the connected account. Never share the callback URL, tokens or private account screenshots.
+3. Start Munshi normally. When your token is missing or expired, Munshi opens the official FYERS sign-in page in the default browser. Complete [FYERS login and 2FA](https://support.fyers.in/portal/en/kb/articles/how-does-the-authentication-and-login-flow-work-for-user-apps-on-fyers) there. Munshi validates the callback, exchanges the authorization code, writes the new token and reconnects. No daily copy and paste is needed. The terminal also checks for expiry every minute while running.
+
+If the browser closes or sign-in times out after three minutes, enter `LOGIN` or press **F9**. Finish one sign-in at a time. Textual Serve opens the browser on the host computer, so keep the service on loopback. Anyone with access to the terminal can view the connected account. Never paste credentials, redirect URLs or one-time codes into the command bar. For a standalone sign-in, run `python -m munshi.fyers_login` in the activated environment.
 
 **FYERS TICK** indicates a received stream update. Munshi batches dashboard and chart changes every 100 ms. The clock updates every second. **FYERS SNAPSHOT** identifies a REST quote. During scheduled sessions the app requests snapshots every 30 seconds for the active dashboard, Indian chart, option chain or depth view. Display times indicate receipt in IST. Each terminal or browser session uses its own connection and counts toward the same [FYERS limits](https://support.fyers.in/portal/en/kb/articles/what-are-the-fyers-api-rate-limits-for-standard-and-prime-plans).
 
-The FYERS Standard stream stays open as you navigate. The terminal requests the 14 dashboard symbols, the current Indian chart and up to 80 distinct paper instruments. Subscription changes reuse the socket. Renew the token locally and press F5 to reconnect after expiry.
+The FYERS Standard stream stays open as you navigate. The terminal requests the 14 dashboard symbols, the current Indian chart and up to 80 distinct paper instruments. Subscription changes reuse the socket.
 
 ## Paper trading
 
