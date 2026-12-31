@@ -1,5 +1,7 @@
 # Munshi Terminal
 
+[Download v1.0.0 and read the release notes](https://github.com/atharvasheersh/Munshi-Terminal/releases/tag/v1.0.0)
+
 Type `NVDA GP` to see NVIDIA's daily candles, 50- and 200-session moving averages, volume, returns and company news. Run `BT NVDA SMA 50 200` to compare the moving-average rule with buying and holding the same stock. Open `INDIA` for FYERS prices, `PAPER` for simulated trading or `LATENCY` for local measurements. Munshi runs in a terminal or a local browser tab. It cannot place real orders.
 
 ![Munshi showing NVDA GP with the world monitor and recent headlines](docs/nvda-gp.png)
@@ -146,6 +148,10 @@ The first vectorbt run can take a minute or more while Numba compiles. The simul
 ## Development
 
 ### Optional FYERS paper verification
+
+After the NSE cash session closes, run `python -m munshi.verify_close` with a current FYERS token. The check compares the ten watchlist equities' dated daily closes with their latest quotes. It uses these prices as fixed marks in a temporary SQLite ledger. For each mark it models one available unit per side, a bid ₹0.05 below the mark and an ask ₹0.05 above. Synthetic timestamps exercise the last seconds of the session and the after-hours guard. The check reconciles fills, fees, cash and P&L after reopening the ledger. It does not measure live execution or verify historical order-book liquidity.
+
+### Live WebSocket verification
 
 Run `python -m munshi.verify_paper` from the checkout during an open NSE cash session with the FYERS streaming SDK installed and a current token. This opt-in check fetches a RELIANCE quote and subscribes to the live WebSocket. It simulates buying and selling one unit on two distinct fresh quotes, checks prices and fees, then reopens the temporary ledger and reconciles cash and realized P&L. It never uses your saved paper account or places a broker order.
 

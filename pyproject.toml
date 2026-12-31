@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "munshi-terminal"
-version = "0.1.0"
+version = "1.0.0"
 description = "A keyboard-driven market research terminal for the console and browser"
 requires-python = ">=3.11,<3.14"
 dependencies = [
@@ -28,6 +28,10 @@ dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.12"]
 
 [project.scripts]
 munshi = "munshi.__main__:main"
+
+[project.urls]
+Repository = "https://github.com/atharvasheersh/Munshi-Terminal"
+Releases = "https://github.com/atharvasheersh/Munshi-Terminal/releases"
 
 [tool.setuptools]
 packages = ["munshi"]
