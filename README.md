@@ -140,6 +140,14 @@ The first vectorbt run can take a minute or more while Numba compiles. The simul
 
 ## Development
 
+### Optional FYERS paper verification
+
+Run `python -m munshi.verify_paper` from the checkout during an open NSE cash session with the FYERS streaming SDK installed and a current token. This opt-in check fetches a RELIANCE quote and subscribes to the live WebSocket. It simulates buying and selling one unit on two distinct fresh quotes, checks prices and fees, then reopens the temporary ledger and reconciles cash and realized P&L. It never uses your saved paper account or places a broker order.
+
+Only a zero exit with `PASS` verifies the round trip. A closed session, missing prices, a timeout or failed reconciliation blocks verification. The offline suite uses fixtures and does not establish live connectivity.
+
+### Offline checks
+
 ```powershell
 python -m pytest -q
 ruff check munshi tests
