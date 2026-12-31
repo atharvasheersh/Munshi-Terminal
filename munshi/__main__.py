@@ -21,7 +21,7 @@ def main():
     logging.getLogger("yfinance").setLevel(logging.CRITICAL)
     from .app import Terminal
 
-    Terminal(initial).run()
+    Terminal(initial, auto_login=True).run()
 
 
 if __name__ == "__main__":

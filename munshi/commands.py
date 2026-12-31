@@ -16,6 +16,7 @@ FUNCTIONS = {
 HELP = {
     **{f"NVDA {key}": value for key, value in FUNCTIONS.items()},
     "INDIA": "Indian indices and stocks • F6",
+    "LOGIN": "Sign in with FYERS and reconnect • F9",
     "LATENCY": "Feed and display timing percentiles • F7",
     "PAPER": "Virtual INR account • F8",
     "BUY RELIANCE 10 MKT": "Simulate a market purchase",
@@ -81,7 +82,7 @@ def parse(line: str, active: str = "NVDA") -> Command:
         if parts == ["RESET", "PAPER"]:
             return Command("PAPER", active, line="RESET PAPER")
         return Command("ORDERS", active, action=instruction(line), line=" ".join(parts))
-    if len(parts) == 1 and (parts[0] in VIEWS or parts[0] == "LATENCY"):
+    if len(parts) == 1 and (parts[0] in VIEWS or parts[0] in ("LATENCY", "LOGIN")):
         return Command(parts[0], active)
     match parts:
         case ["INDIA" | "PORT" | "POS" as code]:

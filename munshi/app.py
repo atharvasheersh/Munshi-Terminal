@@ -15,7 +15,18 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.drivers.web_driver import WebDriver
 from textual.widgets import Input, Static
 
-from . import equity, fyers, india, macro, paper_view, plots, stream, views, world
+from . import (
+    equity,
+    fyers,
+    fyers_login,
+    india,
+    macro,
+    paper_view,
+    plots,
+    stream,
+    views,
+    world,
+)
 from .backtest import run_backtest
 from .clock import ET, IST, is_open
 from .commands import FUNCTIONS, Command, parse
@@ -86,6 +97,7 @@ class Terminal(App):
             "f6": "INDIA",
             "f7": "LATENCY",
             "f8": "PAPER",
+            "f9": "LOGIN",
         }.items()
     ] + [
         Binding("escape", "focus_prompt", priority=True),
@@ -94,9 +106,18 @@ class Terminal(App):
         Binding("ctrl+q", "quit", priority=True),
     ]
 
-    def __init__(self, initial: Command | None = None):
+    def __init__(self, initial: Command | None = None, *, auto_login=False):
         super().__init__()
-        self.current = initial or Command("GP", "NVDA")
+        self.auto_login = auto_login
+        self.login_at_start = initial is not None and initial.code == "LOGIN"
+        self.current = (
+            Command("INDIA", "NVDA")
+            if self.login_at_start
+            else initial or Command("GP", "NVDA")
+        )
+        self.login_active = False
+        self.attempted_session = None
+        self.last_login_ns = None
         self.commands = []
         self.cursor = 0
         self.quotes = []
@@ -156,6 +177,55 @@ class Terminal(App):
         self.set_interval(60, self.refresh_world)
         self.set_interval(30, self.refresh_india)
         self.display_command(self.current)
+        self.check_login(manual=self.login_at_start)
+        if self.auto_login:
+            self.set_interval(60, self.check_login)
+
+    def check_login(self, *, manual=False, rejected=False):
+        if self.login_active or not (manual or self.auto_login):
+            return
+        app_id, token = settings()
+        key = hash((app_id, token))
+        if not manual:
+            if not app_id or self.attempted_session == key:
+                return
+            if not fyers_login.needs_login(token) and (
+                not rejected
+                or (
+                    self.last_login_ns is not None
+                    and perf_counter_ns() - self.last_login_ns < 60_000_000_000
+                )
+            ):
+                if self.streaming and self.session_key != key:
+                    self.connect_feed()
+                return
+            if not fyers_login.login_config()[0]:
+                self.status("FYERS setup needed • enter LOGIN or see HELP")
+                return
+        self.attempted_session = key
+        self.login_active = True
+        self.status("FYERS • Complete sign-in and 2FA in your browser")
+        self.login()
+
+    @work(group="login", exclusive=True)
+    async def login(self):
+        try:
+            await fyers_login.sign_in()
+        except fyers_login.LoginError as exc:
+            self.status(str(exc))
+            return
+        finally:
+            self.login_active = False
+        self.last_login_ns = perf_counter_ns()
+        self.attempted_session = None
+        # The current command has already consumed any paper action. Only
+        # reload broker views, leaving US research and backtests in place.
+        if self.current.code in VIEWS | set(india.TITLES) | {"LATENCY"} or (
+            self.current.code == "GP" and self.venue != "NYSE"
+        ):
+            self.display_command(self.current, force=True)
+        self.connect_feed()
+        self.status("FYERS signed in • live feed requested • F6 INDIA")
 
     def panel(self, name):
         return self.query_one("#" + name, VerticalScroll)
@@ -206,7 +276,11 @@ class Terminal(App):
     def connect_feed(self):
         self.sync_symbols()
         app_id, token = settings()
-        session_key = hash((app_id, token)) if app_id and token else None
+        session_key = (
+            hash((app_id, token))
+            if app_id and not fyers_login.needs_login(token)
+            else None
+        )
         if self.session_key != session_key:
             if self.streaming:
                 self.streaming.cancel()
@@ -421,6 +495,9 @@ class Terminal(App):
                     "DES": equity.profile,
                 }[cmd.code]
                 self.result = await asyncio.to_thread(fetch, cmd.symbol)
+        except fyers.SessionRejected as exc:
+            self.error = str(exc)
+            self.check_login(rejected=True)
         except ValueError as exc:
             self.error = str(exc)
         except Exception:  # noqa: BLE001 - contain provider and numerical library failures
@@ -514,6 +591,10 @@ class Terminal(App):
                     return
                 self.result = value
             self.feed = f"FYERS SNAPSHOT  {datetime.now(IST):%H:%M:%S} IST"
+        except fyers.SessionRejected:
+            if cmd is self.current:
+                self.feed = "STALE  /  ENTER LOGIN"
+                self.check_login(rejected=True)
         except (ValueError, TypeError, KeyError, IndexError, OverflowError):
             if cmd is self.current:
                 self.feed = "STALE  /  FYERS REFRESH FAILED"
@@ -642,6 +723,10 @@ class Terminal(App):
             cmd = parse(line, self.current.symbol)
         except ValueError as exc:
             self.status(str(exc))
+            return
+        if cmd.code == "LOGIN":
+            self.action_focus_prompt()
+            self.check_login(manual=True)
             return
         if not self.commands or self.commands[-1] != str(cmd):
             self.commands.append(str(cmd))

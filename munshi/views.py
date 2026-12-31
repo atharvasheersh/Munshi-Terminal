@@ -142,6 +142,12 @@ def directory():
     rows.append(Text("\nBT alone runs 50 / 200 on the active ticker.\n", DIM))
     rows.append(
         Text(
+            "FYERS • Register http://127.0.0.1:8765/callback and set FYERS_APP_ID and FYERS_SECRET_KEY in .env.\nUse LOGIN to start the official sign-in page. Keep credentials out of this prompt.\n",
+            DIM,
+        )
+    )
+    rows.append(
+        Text(
             "F1 Help    F2 World    F3 Calendar    F4 Backtest    F5 Refresh    F6 India\n"
             "F7 Latency    F8 Paper    Esc Prompt    ↑ ↓ History    PgUp PgDn Scroll    Ctrl+Q Quit",
             AMBER,
