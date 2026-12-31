@@ -18,6 +18,10 @@ _calls = deque()
 _resume = 0.0
 
 
+class SessionRejected(ValueError):
+    """The broker rejected the current access token."""
+
+
 def _reserve():
     # Per session, stay below the Standard data call limits even on repeated F5.
     with _lock:
@@ -55,7 +59,7 @@ def _get(path, **params):
             _resume = time.monotonic() + 60
             raise ValueError("FYERS rate limit. Wait a minute.")
         if response.status_code in (401, 403):
-            raise ValueError("FYERS authorization failed. Sign in again and REFRESH.")
+            raise SessionRejected("FYERS authorization failed. Sign in with LOGIN.")
         try:
             data = response.json()
         except ValueError:
@@ -66,9 +70,7 @@ def _get(path, **params):
         raise ValueError("Unexpected FYERS response.")  # noqa: TRY004
     if response.is_error or data.get("s") != "ok":
         if data.get("code") in (-8, -15, -16, -17, -18, -19, -99):
-            raise ValueError(
-                "FYERS token invalid or expired. Sign in again and REFRESH."
-            )
+            raise SessionRejected("FYERS token invalid or expired. Enter LOGIN.")
         raise ValueError(
             "FYERS request failed. Check symbol, session and market permissions."
         )
